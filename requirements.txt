@@ -1,0 +1,8 @@
+fastapi
+apscheduler
+playwright
+python-docx
+reportlab
+uvicorn
+streamlit
+pandas
