@@ -1,0 +1,59 @@
+<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Job Agent</title><link rel=manifest href=/manifest.json><link rel=apple-touch-icon href=/icon-192.png><meta name=theme-color content="#2f5bd8"><meta name=apple-mobile-web-app-capable content=yes>
+<style>:root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--mut:#667;--ln:#dde1e6;--ac:#2f5bd8}
+@media(prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d2128;--tx:#e8eaed;--mut:#9aa;--ln:#2e343d;--ac:#7c9cff}}
+body{margin:0;font:14px system-ui,sans-serif;background:var(--bg);color:var(--tx)}header{display:flex;gap:6px;padding:10px 16px;border-bottom:1px solid var(--ln);flex-wrap:wrap;align-items:center}
+h1{font-size:16px;margin:0 12px 0 0}button,select,input{font:inherit;padding:5px 9px;border:1px solid var(--ln);border-radius:6px;background:var(--card);color:var(--tx)}
+button{cursor:pointer}button.on{background:var(--ac);color:#fff;border-color:var(--ac)}main{padding:16px}.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--card)}th,td{padding:7px 9px;border-bottom:1px solid var(--ln);text-align:left;vertical-align:top}th{color:var(--mut);font-weight:500}
+.cards{display:flex;gap:10px;flex-wrap:wrap}.c{background:var(--card);border:1px solid var(--ln);border-radius:8px;padding:10px 14px;min-width:120px}.c b{font-size:22px;display:block}
+.board{display:flex;gap:10px;overflow-x:auto;align-items:flex-start}.col{min-width:190px;background:var(--card);border:1px solid var(--ln);border-radius:8px;padding:8px}.col h3{margin:0 0 6px;font-size:12px;color:var(--mut)}
+.k{border:1px solid var(--ln);border-radius:6px;padding:6px;margin-bottom:6px;font-size:12px}.sc{font-weight:600}a{color:var(--ac)}#msg{margin-left:auto;color:var(--mut)}label{display:block;margin:8px 0 2px;color:var(--mut)}@media(max-width:640px){body{font-size:15px}main{padding:10px}button,select,input{padding:10px 12px;min-height:42px}header{position:sticky;top:0;background:var(--bg);z-index:5}h1{width:100%}#msg{width:100%;margin:0}.col{min-width:78vw}.c{flex:1 1 40%}input[type=text],input:not([type]){max-width:100%}}</style></head><body>
+<header><h1>Job Agent</h1><span id=tabs></span><span id=msg></span></header><main id=m></main>
+<script>
+const ST=["Discovered","Shortlisted","Preparing application","Awaiting approval","Applied","Email sent","Application verified","Follow-up scheduled","Recruiter response","Interview scheduled","Assessment","Rejected","Withdrawn","Offer received","Closed"];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id), say=t=>$("msg").textContent=t;
+async function api(p,method="GET",body){try{const r=await fetch(p,{method,headers:{"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+ if(!r.ok)throw new Error(r.status);const t=await r.text();try{return JSON.parse(t)}catch{return t}}catch(e){say("Error: "+e.message);return null}}
+const tabs={Jobs,Board,Stats,Outbox,Settings};let cur="Jobs",jobs=[];
+function nav(){$("tabs").innerHTML=Object.keys(tabs).map(t=>`<button class="${t==cur?"on":""}" onclick="go('${t}')">${t}</button>`).join(" ")}
+async function go(t){cur=t;nav();say("");await tabs[t]()}
+async function load(min=0){jobs=await api("/jobs?min_score="+min)||[]}
+async function Jobs(){await load();const m=$("m");
+ m.innerHTML=`<p>Min score <input id=ms type=number value=0 style="width:70px" onchange="refresh()"> <input id=q placeholder="search" oninput="draw()"> <a href="/export.csv">CSV</a></p><div class=wrap id=t></div>`;draw()}
+async function refresh(){await load(+$("ms").value);draw()}
+function draw(){const q=($("q")?.value||"").toLowerCase();
+ $("t").innerHTML="<table><tr><th>Score<th>Title<th>Company<th>Location<th>Fresh<th>Source<th>Status<th></tr>"+jobs.filter(j=>(j.title+j.company).toLowerCase().includes(q)).map(j=>
+ `<tr><td class=sc title="${esc(j.band)}">${j.score}<td><a href="https://${esc(j.url)}" target=_blank rel=noopener>${esc(j.title)}</a><td>${esc(j.company)}<td>${esc(j.location)}<td>${esc(j.freshness)}<td>${esc(j.source)}
+ <td><select onchange="setSt(${j.id},this.value)">${ST.map(s=>`<option ${s==j.status?"selected":""}>${s}</option>`).join("")}</select>
+ <td><button onclick="pack(${j.id})">Prepare pack</button>`).join("")+"</table>"}
+async function setSt(id,s){await api(`/jobs/${id}?status=${encodeURIComponent(s)}`,"PATCH");say("Status updated")}
+async function pack(id){say("Preparing…");const r=await api(`/jobs/${id}/pack`,"POST");if(r)say("Pack saved in "+r.folder)}
+async function Board(){await load();$("m").innerHTML='<div class=board>'+ST.map(s=>{const js=jobs.filter(j=>j.status==s);
+ return `<div class=col><h3>${s} (${js.length})</h3>${js.map(j=>`<div class=k><span class=sc>${j.score}</span> ${esc(j.title)}<br>${esc(j.company)}</div>`).join("")}</div>`}).join("")+"</div>"}
+async function Stats(){const s=await api("/stats");if(!s)return;const t=a=>a.map(([k,v])=>`<div class=c>${esc(k)}<b>${v}</b></div>`).join("");
+ $("m").innerHTML=`<div class=cards><div class=c>Found today<b>${s.found_today}</b></div><div class=c>Emails sent<b>${s.emails_sent}</b></div></div><h3>By status</h3><div class=cards>${t(s.by_status)}</div>
+ <h3>By match band</h3><div class=cards>${t(s.by_band)}</div><h3>By source</h3><div class=cards>${t(s.by_source)}</div>
+ <h3>Actions</h3><p><button onclick="cyc()">Run cycle now</button> <button onclick="rep()">Check replies</button> <button onclick="fu()">Generate due follow-ups</button></p>
+ <p><select id=src><option>greenhouse<option>lever</select> <input id=bd placeholder="board / company"> <button onclick="disc()">Discover</button></p>`}
+async function cyc(){say("Running…");const r=await api("/cycle/run","POST");if(r)say(`found ${r.found}, prepared ${r.prepared}, acted ${r.acted.length}, errors ${r.errors.length}`)}
+async function rep(){const r=await api("/replies/check","POST");if(r)say(r.matched.length+" replies matched")}
+async function fu(){const r=await api("/followups/run","POST");if(r)say(r.drafts.length+" follow-up drafts")}
+async function disc(){const r=await api(`/discover/${$("src").value}/${encodeURIComponent($("bd").value)}`,"POST");if(r)say(r.saved+" new jobs saved")}
+async function Outbox(){const o=await api("/outbox")||[];$("m").innerHTML='<div class=wrap><table><tr><th>Kind<th>To<th>Subject<th>Status<th></tr>'+o.map(r=>
+ `<tr><td>${esc(r.kind)}<td>${esc(r.email)}<td>${esc(r.subject)}<td>${esc(r.status)}<td>${r.status=="draft"?`<button onclick="ap(${r.id})">Approve</button>`:""}${r.status=="approved"?`<button onclick="sd(${r.id})">Dry-run send</button> <button onclick="sd(${r.id},false)">Send for real</button>`:""}`).join("")+"</table></div>"}
+async function ap(id){await api(`/outbox/${id}/approve`,"POST");Outbox()}
+async function sd(id,dry=true){if(!dry&&!confirm("Send this email for real?"))return;const r=await api(`/outbox/${id}/send?dry=${dry}`,"POST");if(r)say(r.result);Outbox()}
+async function Settings(){const s=await api("/settings");if(!s)return;const L=a=>esc(a.join(", "));
+ $("m").innerHTML=`<label>Mode (1 discover · 2 shortlist · 3 prepare · 4 review · 5 autonomous)</label><input id=mode type=number min=1 max=5 value=${s.mode}>
+ <label>Minimum match score</label><input id=min_score type=number value=${s.min_score}><label>Max applications per day</label><input id=max_per_day type=number value=${s.max_per_day}>
+ <label>Max per company</label><input id=max_per_company type=number value=${s.max_per_company}><label>Window (start hour, end hour)</label><input id=window value="${s.window.join(",")}">
+ <label>Excluded companies (comma separated)</label><input id=excluded_companies value="${L(s.excluded_companies)}"><label>Excluded title words</label><input id=excluded_titles value="${L(s.excluded_titles)}">
+ <label>Boards to search (JSON)</label><input id=boards style="width:90%" value="${esc(JSON.stringify(s.boards))}">
+ <label><input id=dry_run type=checkbox ${s.dry_run?"checked":""}> Dry run (nothing is sent or submitted while ticked)</label><p><button onclick="sv()">Save</button></p>`}
+async function sv(){const g=id=>$(id).value,l=id=>g(id).split(",").map(x=>x.trim()).filter(Boolean);let b;try{b=JSON.parse(g("boards")||"[]")}catch{say("Boards must be valid JSON");return}
+ if(!$("dry_run").checked&&!confirm("Dry run is OFF: autonomous mode may really send and submit. Continue?"))return;
+ const r=await api("/settings","PUT",{mode:+g("mode"),min_score:+g("min_score"),max_per_day:+g("max_per_day"),max_per_company:+g("max_per_company"),window:g("window").split(",").map(Number),
+ excluded_companies:l("excluded_companies"),excluded_titles:l("excluded_titles"),boards:b,dry_run:$("dry_run").checked});if(r)say("Saved")}
+if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js");go("Jobs");
+</script></body></html>
